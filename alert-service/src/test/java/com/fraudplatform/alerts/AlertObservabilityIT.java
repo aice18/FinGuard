@@ -42,9 +42,9 @@ class AlertObservabilityIT {
         UUID id = UUID.randomUUID();
         String account = "acc-obs-" + id.toString().substring(0, 8);
         repository.insertIfAbsent(newAlert(id, "txn-" + id, account, Instant.now()));
-        patch(id, "UNDER_REVIEW", 0, "rid-review-1");
+        patch(id, "UNDER_REVIEW", 0, "rid-review-1", "Beginning analyst review");
 
-        var result = patch(id, "FALSE_POSITIVE", 1, "rid-resolve-1");
+        var result = patch(id, "FALSE_POSITIVE", 1, "rid-resolve-1", "Confirmed as a false positive");
 
         assertThat(result.getResponse().getHeader("X-Request-Id")).isEqualTo("rid-resolve-1");
         ConsumerRecord<String, String> event = KafkaTestConsumer
@@ -63,10 +63,12 @@ class AlertObservabilityIT {
                 "outbox_relayed_total", "http_server_requests_seconds_bucket");
     }
 
-    private org.springframework.test.web.servlet.assertj.MvcTestResult patch(UUID id, String status, long version, String requestId) {
+    private org.springframework.test.web.servlet.assertj.MvcTestResult patch(
+            UUID id, String status, long version, String requestId, String comment) {
         var result = mvc.patch().uri("/api/v1/alerts/" + id).header("X-Request-Id", requestId)
                 .header("Authorization", SUPERVISOR)
-                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"%s\",\"version\":%d}".formatted(status, version))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"%s\",\"version\":%d,\"comment\":\"%s\"}".formatted(status, version, comment))
                 .exchange();
         assertThat(result).hasStatus(HttpStatus.OK);
         return result;

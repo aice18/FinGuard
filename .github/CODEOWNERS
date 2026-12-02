@@ -1,8 +1,8 @@
 # Reviews are requested automatically from the owners of the paths a PR touches.
 # (Single-maintainer project today; the structure shows how ownership would split in a team.)
-*                         @sukeshatla
-/common/                  @sukeshatla   # event contracts: breaking changes need a new topic version
-/platform-messaging/      @sukeshatla
-/k8s/                     @sukeshatla
-/.github/workflows/       @sukeshatla
-/docs/adr/                @sukeshatla
+*                         @aice18
+/common/                  @aice18   # event contracts: breaking changes need a new topic version
+/platform-messaging/      @aice18
+/k8s/                     @aice18
+/.github/workflows/       @aice18
+/docs/adr/                @aice18

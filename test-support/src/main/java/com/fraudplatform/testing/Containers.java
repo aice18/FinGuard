@@ -19,6 +19,7 @@ public final class Containers {
         return new KafkaContainer(KAFKA_IMAGE);
     }
 
+    @SuppressWarnings("resource") // Testcontainers JUnit/extension lifecycle closes the returned container
     public static GenericContainer<?> redis() {
         return new GenericContainer<>(REDIS_IMAGE).withExposedPorts(6379);
     }

@@ -101,6 +101,9 @@ fraud:
       high-risk-mccs: 7995, 6051, 4829, 6211   # gambling, quasi-cash, money transfer, securities/crypto brokers
       card-testing-amount: 2.00
       card-testing-min-count: 3
+      structuring-threshold-usd: 10000
+      structuring-lower-ratio: 0.80
+      structuring-min-count: 3
     risk-cache:
       flag-window: 24h      # a DECLINE keeps the account high-risk this long
       ttl: 1h               # ± jitter, so keys written together don't expire together
@@ -110,7 +113,7 @@ fraud:
       lock-wait: 300ms
     ml:
       enabled: true
-      model: classpath:ml/model-v1.json   # produced by ml/train.py
+      model: classpath:ml/model-v2.json   # produced by ml/train_v2.py (GBDT + LR ensemble)
       rule-weight: 0.6                    # final = max(rule, 0.6·rule + 0.4·100p)
       max-concurrent: 32                  # Semaphore bulkhead permits
       acquire-timeout: 20ms               # then fall back to rules-only

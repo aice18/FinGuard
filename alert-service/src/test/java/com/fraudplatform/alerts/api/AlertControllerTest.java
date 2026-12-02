@@ -5,6 +5,7 @@ import static com.fraudplatform.alerts.application.AlertFixtures.alert;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -12,13 +13,16 @@ import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
 import com.fraudplatform.alerts.application.AlertDetails;
+import com.fraudplatform.alerts.application.AlertExplanationView;
 import com.fraudplatform.alerts.application.AlertLockedException;
 import com.fraudplatform.alerts.application.AlertNotFoundException;
 import com.fraudplatform.alerts.application.AlertQueryService;
 import com.fraudplatform.alerts.application.AuditEntry;
 import com.fraudplatform.alerts.application.Cursor;
+import com.fraudplatform.alerts.application.ExplainAlertService;
 import com.fraudplatform.alerts.application.KeysetPage;
 import com.fraudplatform.alerts.application.OffsetPage;
+import com.fraudplatform.alerts.application.PolicyCitationView;
 import com.fraudplatform.alerts.application.ReviewAlertService;
 import com.fraudplatform.alerts.application.StaleAlertException;
 import com.fraudplatform.alerts.domain.AlertStatus;
@@ -59,15 +63,20 @@ class AlertControllerTest {
     private ReviewAlertService reviews;
 
     @MockitoBean
+    private ExplainAlertService explainers;
+
+    @MockitoBean
     private JwtDecoder jwtDecoder;
 
     @Test
     @DisplayName("AC-007-02: offset page with total count; filters passed through")
     void offsetPage() {
-        given(queries.page(AlertStatus.OPEN, Optional.of(Severity.HIGH), 0, 50))
+        given(queries.page(AlertStatus.OPEN, Optional.of(Severity.HIGH), Optional.of(70), 0, 50))
                 .willReturn(new OffsetPage(List.of(alert(ID, AlertStatus.OPEN, 0)), 0, 50, 1));
 
-        MvcTestResult result = mvc.get().uri("/api/v1/alerts?status=OPEN&severity=HIGH&page=0&size=50").with(ANALYST).exchange();
+        MvcTestResult result = mvc.get()
+                .uri("/api/v1/alerts?status=OPEN&severity=HIGH&minScore=70&page=0&size=50")
+                .with(ANALYST).exchange();
 
         assertThat(result).hasStatus(HttpStatus.OK);
         assertThat(result).bodyJson().extractingPath("$.items[0].id").isEqualTo(ID.toString());
@@ -79,7 +88,7 @@ class AlertControllerTest {
     @DisplayName("AC-007-02: keyset feed returns an opaque nextCursor and accepts it back")
     void keysetFeed() {
         Cursor cursor = new Cursor(NOW, ID);
-        given(queries.after(eq(AlertStatus.OPEN), eq(Optional.empty()), eq(Optional.of(cursor)), anyInt()))
+        given(queries.after(eq(AlertStatus.OPEN), eq(Optional.empty()), eq(Optional.empty()), eq(Optional.of(cursor)), anyInt()))
                 .willReturn(new KeysetPage(List.of(alert(ID, AlertStatus.OPEN, 0)), Optional.of(cursor)));
 
         MvcTestResult result = mvc.get().uri("/api/v1/alerts/feed?status=OPEN&after=" + cursor.encode()).with(ANALYST).exchange();
@@ -138,9 +147,11 @@ class AlertControllerTest {
     @Test
     @DisplayName("AC-007-06: stale version → 409 with the current alert in the body")
     void stale() {
-        given(reviews.review(any(), any(), anyLong(), any())).willThrow(new StaleAlertException(alert(ID, AlertStatus.UNDER_REVIEW, 4)));
+        given(reviews.review(any(), any(), anyLong(), any(), anyString()))
+                .willThrow(new StaleAlertException(alert(ID, AlertStatus.UNDER_REVIEW, 4)));
 
-        MvcTestResult result = patch("{\"status\":\"CONFIRMED_FRAUD\",\"version\":3}");
+        MvcTestResult result = patch(
+                "{\"status\":\"CONFIRMED_FRAUD\",\"version\":3,\"comment\":\"Reviewing evidence\"}");
 
         assertThat(result).hasStatus(HttpStatus.CONFLICT);
         assertThat(result).bodyJson().extractingPath("$.type").asString().endsWith("stale-version");
@@ -150,10 +161,10 @@ class AlertControllerTest {
     @Test
     @DisplayName("AC-007-04: invalid transition → 409 invalid-transition")
     void invalidTransition() {
-        given(reviews.review(any(), any(), anyLong(), any()))
+        given(reviews.review(any(), any(), anyLong(), any(), anyString()))
                 .willThrow(new InvalidTransitionException(AlertStatus.OPEN, AlertStatus.CONFIRMED_FRAUD));
 
-        assertThat(patch("{\"status\":\"CONFIRMED_FRAUD\",\"version\":0}"))
+        assertThat(patch("{\"status\":\"CONFIRMED_FRAUD\",\"version\":0,\"comment\":\"Reviewing evidence\"}"))
                 .bodyJson().extractingPath("$.type").asString().endsWith("invalid-transition");
     }
 
@@ -186,6 +197,49 @@ class AlertControllerTest {
     void unauthenticatedAndWrongRole() {
         assertThat(mvc.get().uri("/api/v1/alerts").exchange()).hasStatus(HttpStatus.UNAUTHORIZED);
         assertThat(mvc.get().uri("/api/v1/alerts").with(user("payment-gateway", "INGEST")).exchange()).hasStatus(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    @DisplayName("POST /explain returns policy-grounded AI explanation for ANALYST")
+    void explainAlert() {
+        given(explainers.explain(ID, "analyst-1", null, false)).willReturn(new AlertExplanationView(
+                ID, "EXPLAINED", "Flagged under [POL-002].", "Review 24h volume.",
+                List.of(new PolicyCitationView("POL-002", "AML Structuring", "2.1", "excerpt", 0.91)),
+                0.91, "local-grounded", "abc123", false, 1, true, NOW));
+
+        MvcTestResult result = mvc.post().uri("/api/v1/alerts/" + ID + "/explain").with(ANALYST).exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        assertThat(result).bodyJson().extractingPath("$.citations[0].policyId").isEqualTo("POL-002");
+        assertThat(result).bodyJson().extractingPath("$.status").isEqualTo("EXPLAINED");
+    }
+
+    @Test
+    @DisplayName("Closing an alert without a decision comment returns 400")
+    void missingCommentOnTerminalDecisionIs400() {
+        assertThat(patch("{\"status\":\"CONFIRMED_FRAUD\",\"version\":1}"))
+                .hasStatus(HttpStatus.BAD_REQUEST);
+        verify(reviews, never()).review(any(), any(), anyLong(), any());
+    }
+
+    @Test
+    @DisplayName("Closing an alert with an explicit blank comment returns 400")
+    void blankCommentOnTerminalDecisionIs400() {
+        assertThat(patch("{\"status\":\"CONFIRMED_FRAUD\",\"version\":1,\"comment\":\"   \"}"))
+                .hasStatus(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    @DisplayName("Closing an alert with a rationale comment forwards it to ReviewAlertService")
+    void patchWithCommentForwardsComment() {
+        given(reviews.review(ID, AlertStatus.CONFIRMED_FRAUD, 1, "analyst-1", "Confirmed structuring pattern"))
+                .willReturn(alert(ID, AlertStatus.CONFIRMED_FRAUD, 2));
+
+        MvcTestResult result = patch(
+                "{\"status\":\"CONFIRMED_FRAUD\",\"version\":1,\"comment\":\"Confirmed structuring pattern\"}");
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        verify(reviews).review(ID, AlertStatus.CONFIRMED_FRAUD, 1, "analyst-1", "Confirmed structuring pattern");
     }
 
     private MvcTestResult patch(String body) {

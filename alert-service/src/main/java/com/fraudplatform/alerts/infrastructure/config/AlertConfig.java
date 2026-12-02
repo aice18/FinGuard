@@ -5,12 +5,20 @@ import com.fraudplatform.alerts.application.AlertLock;
 import com.fraudplatform.alerts.application.AlertMetrics;
 import com.fraudplatform.alerts.application.AlertQueryService;
 import com.fraudplatform.alerts.application.AlertRepository;
+import com.fraudplatform.alerts.application.AuditLogRepository;
+import com.fraudplatform.alerts.application.AuditQueryService;
+import com.fraudplatform.alerts.application.ExplainAlertService;
+import com.fraudplatform.alerts.application.ExplainerClient;
+import com.fraudplatform.alerts.application.ExplanationRepository;
 import com.fraudplatform.alerts.application.IngestAlertService;
 import com.fraudplatform.alerts.application.InvalidEventException;
 import com.fraudplatform.alerts.application.ReviewAlertService;
+import com.fraudplatform.alerts.infrastructure.explainer.HttpExplainerClient;
 import com.fraudplatform.alerts.infrastructure.kafka.AlertResolvedEvents;
 import com.fraudplatform.alerts.infrastructure.kafka.CurrentPropagationHeaders;
 import com.fraudplatform.alerts.infrastructure.metrics.MicrometerAlertMetrics;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
 import org.springframework.kafka.core.ProducerFactory;
@@ -20,6 +28,8 @@ import com.fraudplatform.messaging.outbox.OutboxRelayRunner;
 import com.fraudplatform.messaging.outbox.OutboxWriter;
 import java.time.Duration;
 import com.fraudplatform.alerts.infrastructure.persistence.JpaAlertRepository;
+import com.fraudplatform.alerts.infrastructure.persistence.JpaAuditLogRepository;
+import com.fraudplatform.alerts.infrastructure.persistence.JpaExplanationRepository;
 import com.fraudplatform.alerts.infrastructure.redis.RedisAlertChangeBus;
 import com.fraudplatform.alerts.infrastructure.redis.RedisAlertLock;
 import com.fraudplatform.contracts.Topics;
@@ -69,10 +79,22 @@ class AlertConfig {
     }
 
     @Bean
+    JpaAuditLogRepository auditLogRepository(JdbcTemplate jdbc, TransactionTemplate tx) {
+        return new JpaAuditLogRepository(jdbc, tx);
+    }
+
+    @Bean
+    JpaExplanationRepository explanationRepository(JdbcTemplate jdbc, JsonMapper mapper) {
+        return new JpaExplanationRepository(jdbc, mapper);
+    }
+
+    @Bean
     AlertRepository alertRepository(EntityManager em, JdbcTemplate jdbc, TransactionTemplate tx, OutboxWriter outbox,
-            JsonMapper mapper, Tracer tracer, Propagator propagator) {
+            JsonMapper mapper, Tracer tracer, Propagator propagator, JpaAuditLogRepository auditLog,
+            JpaExplanationRepository explanations) {
         return new JpaAlertRepository(em, jdbc, tx, outbox,
-                new AlertResolvedEvents(mapper, new CurrentPropagationHeaders(tracer, propagator)));
+                new AlertResolvedEvents(mapper, new CurrentPropagationHeaders(tracer, propagator)),
+                mapper, auditLog, explanations);
     }
 
     @Bean
@@ -129,6 +151,29 @@ class AlertConfig {
     ReviewAlertService reviewAlertService(AlertRepository repository, AlertLock lock, AlertChangeBus changes,
             AlertMetrics metrics, Clock clock) {
         return new ReviewAlertService(repository, lock, changes, metrics, clock);
+    }
+
+    @Bean
+    ExplainerClient explainerClient(AlertProperties props, Clock clock) {
+        CircuitBreaker breaker = CircuitBreaker.of("explainer-service", CircuitBreakerConfig.custom()
+                .slidingWindowSize(20)
+                .minimumNumberOfCalls(10)
+                .failureRateThreshold(50)
+                .waitDurationInOpenState(Duration.ofSeconds(15))
+                .permittedNumberOfCallsInHalfOpenState(3)
+                .build());
+        return new HttpExplainerClient(props.explainer().baseUrl(), props.explainer().timeout(), breaker, clock);
+    }
+
+    @Bean
+    ExplainAlertService explainAlertService(AlertRepository alerts, ExplanationRepository explanations,
+            ExplainerClient explainerClient, AuditLogRepository auditLog, Clock clock) {
+        return new ExplainAlertService(alerts, explanations, explainerClient, auditLog, clock);
+    }
+
+    @Bean
+    AuditQueryService auditQueryService(AuditLogRepository auditLog) {
+        return new AuditQueryService(auditLog);
     }
 
     /** Poison pills → DLT immediately; transient failures retry briefly first. */

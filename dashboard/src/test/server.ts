@@ -6,6 +6,7 @@ import { stats } from './fixtures';
 export const server = setupServer(
   http.get('*/api/v1/alerts/feed', () => HttpResponse.json({ items: [], nextCursor: null })),
   http.get('*/api/v1/alerts/stats', () => HttpResponse.json(stats)),
+  http.get('*/api/v1/audit', () => HttpResponse.json([])),
   http.get('*/api/v1/accounts/:id/transactions', () => HttpResponse.json([])),
   http.get('*/api/v1/accounts/:id/risk', ({ params }) =>
     HttpResponse.json({

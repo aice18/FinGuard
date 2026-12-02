@@ -10,6 +10,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.RedisConnectionFailureException;
@@ -26,7 +27,7 @@ class RedisTokenBucketRateLimiterTest {
     @DisplayName("AC-002-04: Redis unavailable → fail open (allowed) and count the failure")
     void failsOpenWhenRedisIsDown() {
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
-        given(redis.execute(any(RedisScript.class), anyList(), any(Object[].class)))
+        given(redis.execute(ArgumentMatchers.<RedisScript<Object>>any(), anyList(), any(Object[].class)))
                 .willThrow(new RedisConnectionFailureException("connection refused"));
         RedisTokenBucketRateLimiter limiter =
                 new RedisTokenBucketRateLimiter(redis, client -> new Quota(100, 50), meters);

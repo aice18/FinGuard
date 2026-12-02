@@ -9,6 +9,46 @@ export interface RuleHit {
   reason: string;
 }
 
+export interface FeatureContribution {
+  feature: string;
+  contribution: number;
+}
+
+export interface PolicyCitation {
+  policyId: string;
+  title: string;
+  section: string;
+  excerpt: string;
+  score: number;
+}
+
+export interface AlertExplanation {
+  alertId: string;
+  status: string;
+  summary: string;
+  recommendedFocus: string;
+  citations: PolicyCitation[];
+  confidence: number;
+  provider: string;
+  promptHash: string;
+  injectionDetected: boolean;
+  piiRedactedCount: number;
+  citationsVerified: boolean;
+  generatedAt: string;
+}
+
+export interface TamperEvidentAuditRecord {
+  id: number;
+  actor: string;
+  action: string;
+  entity: string;
+  entityId: string;
+  payloadHash: string;
+  prevHash: string;
+  details: string;
+  createdAt: string;
+}
+
 export interface Alert {
   id: string;
   transactionId: string;
@@ -31,6 +71,7 @@ export interface Alert {
   createdAt: string;
   updatedAt: string;
   ruleHits: RuleHit[];
+  mlFeatureContributions?: FeatureContribution[];
 }
 
 export interface AlertFeed {
@@ -43,11 +84,13 @@ export interface AuditEntry {
   toStatus: AlertStatus;
   actor: string;
   at: string;
+  comment?: string | null;
 }
 
 export interface AlertDetails {
   alert: Alert;
   history: AuditEntry[];
+  explanation?: AlertExplanation | null;
 }
 
 export interface AlertStats {
@@ -92,6 +135,7 @@ export interface Problem {
 export interface AlertFilters {
   status: AlertStatus;
   severity: Severity | 'ALL';
+  minScore?: number;
 }
 
 export type AlertChange = { type: 'created' | 'updated'; alert: Alert };

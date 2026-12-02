@@ -10,6 +10,7 @@ resources:
   - scoring-service.yaml
   - alert-service.yaml
   - gateway.yaml
+  - hpa.yaml
 configMapGenerator:
   # Identical copy of infra/keycloak/fraud-realm.json (kustomize can't read outside its root; CI diffs them).
   - name: keycloak-realm

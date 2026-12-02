@@ -42,7 +42,7 @@ describe('AlertDetail', () => {
 
     renderWithClient(<AlertDetail alertId={alert.id} />);
 
-    expect(await screen.findByText('HIGH_AMOUNT')).toBeInTheDocument();
+    expect(await screen.findByText('HIGH AMOUNT')).toBeInTheDocument();
     expect(screen.getByText(/country changed US -> MT/)).toBeInTheDocument();
     expect(screen.getByRole('group', { name: /ml probability/i })).toHaveTextContent('93%');
     expect(screen.getByRole('group', { name: /rule score/i })).toHaveTextContent('85');
@@ -87,7 +87,8 @@ describe('AlertDetail', () => {
     );
     renderWithClient(<AlertDetail alertId={alert.id} />);
 
-    await userEvent.click(await screen.findByRole('button', { name: /false positive/i }));
+    await userEvent.type(await screen.findByLabelText(/decision rationale/i), 'Confirmed legitimate');
+    await userEvent.click(screen.getByRole('button', { name: /false positive/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/updated by someone else/i);
     expect(await screen.findByText('Confirmed fraud')).toBeInTheDocument();
@@ -149,5 +150,85 @@ describe('AlertDetail', () => {
 
     expect(await screen.findByRole('button', { name: /confirm fraud/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /false positive/i })).toBeInTheDocument();
+  });
+
+  it('requires a decision rationale comment before confirming fraud or marking false positive', async () => {
+    const alert = anAlert({ status: 'UNDER_REVIEW', version: 1 });
+    serveDetails(alert);
+    let patched = false;
+    server.use(
+      http.patch('*/api/v1/alerts/:id', () => {
+        patched = true;
+        return HttpResponse.json({ ...alert, status: 'CONFIRMED_FRAUD', version: 2 });
+      }),
+    );
+
+    renderWithClient(<AlertDetail alertId={alert.id} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /confirm fraud/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/enter a decision rationale/i);
+    expect(patched).toBe(false);
+
+    await userEvent.type(screen.getByLabelText(/decision rationale/i), 'Matched structuring pattern');
+    await userEvent.click(screen.getByRole('button', { name: /confirm fraud/i }));
+    await waitFor(() => expect(patched).toBe(true));
+  });
+
+  it('renders ML feature attributions, generates AI policy explanation, and displays audit chain', async () => {
+    const alert = anAlert();
+    serveDetails(alert);
+    server.use(
+      http.post('*/api/v1/alerts/:id/explain', () =>
+        HttpResponse.json({
+          alertId: alert.id,
+          status: 'EXPLAINED',
+          summary: 'Flagged under [POL-002] and [POL-009]. Advisory only.',
+          recommendedFocus: 'Escalate for SAR evaluation.',
+          citations: [
+            {
+              policyId: 'POL-002',
+              title: 'AML Structuring',
+              section: '2.1 Definition',
+              excerpt: 'Near-threshold transfers below $10,000 USD.',
+              score: 0.94,
+            },
+          ],
+          confidence: 0.94,
+          provider: 'local-grounded',
+          promptHash: 'abc123',
+          injectionDetected: true,
+          piiRedactedCount: 2,
+          citationsVerified: true,
+          generatedAt: '2026-10-09T19:05:00Z',
+        }),
+      ),
+      http.get('*/api/v1/audit', () =>
+        HttpResponse.json([
+          {
+            id: 1,
+            actor: 'sam',
+            action: 'AI_EXPLAIN',
+            entity: 'ALERT',
+            entityId: alert.id,
+            payloadHash: 'deadbeef1234567890',
+            prevHash: '0000',
+            details: 'status=EXPLAINED provider=local-grounded',
+            createdAt: '2026-10-09T19:05:00Z',
+          },
+        ]),
+      ),
+    );
+
+    renderWithClient(<AlertDetail alertId={alert.id} />);
+
+    expect(await screen.findByText('log_amount_usd')).toBeInTheDocument();
+    expect(await screen.findByText(/sha256:deadbeef1234/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /explain with ai/i }));
+
+    expect(await screen.findByText(/Flagged under \[POL-002\]/i)).toBeInTheDocument();
+    expect(screen.getByText('POL-002')).toBeInTheDocument();
+    expect(screen.getByText(/Prompt injection neutralized/i)).toBeInTheDocument();
+    expect(screen.getByText(/PII redacted: 2/i)).toBeInTheDocument();
   });
 });

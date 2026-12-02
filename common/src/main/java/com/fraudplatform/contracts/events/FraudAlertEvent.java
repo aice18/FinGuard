@@ -20,6 +20,7 @@ import java.util.UUID;
  * @param ruleHits      which rules fired and why (explainability)
  * @param mlProbability model fraud probability, or null if scored rules-only (added in v1.1, optional)
  * @param modelVersion  model that produced {@code mlProbability}, or null (added in v1.1, optional)
+ * @param mlFeatureContributions top model feature attributions for explainability (added in v1.2, optional)
  */
 public record FraudAlertEvent(
         int schemaVersion,
@@ -40,10 +41,38 @@ public record FraudAlertEvent(
         List<RuleHit> ruleHits,
         Instant scoredAt,
         Double mlProbability,
-        String modelVersion) {
+        String modelVersion,
+        List<FeatureContribution> mlFeatureContributions) {
 
     public static final int SCHEMA_VERSION = 1;
     public static final String EVENT_TYPE = "FraudAlertRaised";
 
+    public FraudAlertEvent(
+            int schemaVersion,
+            UUID alertEventId,
+            UUID sourceEventId,
+            String transactionId,
+            String accountId,
+            BigDecimal amount,
+            String currency,
+            String merchantId,
+            String merchantCategoryCode,
+            String country,
+            String channel,
+            Instant occurredAt,
+            int ruleScore,
+            int riskScore,
+            String decision,
+            List<RuleHit> ruleHits,
+            Instant scoredAt,
+            Double mlProbability,
+            String modelVersion) {
+        this(schemaVersion, alertEventId, sourceEventId, transactionId, accountId, amount, currency, merchantId,
+                merchantCategoryCode, country, channel, occurredAt, ruleScore, riskScore, decision, ruleHits,
+                scoredAt, mlProbability, modelVersion, List.of());
+    }
+
     public record RuleHit(String code, int weight, String reason) {}
+
+    public record FeatureContribution(String feature, double contribution) {}
 }

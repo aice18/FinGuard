@@ -18,7 +18,7 @@ export function anAlert(overrides: Partial<Alert> = {}): Alert {
     ruleScore: 85,
     riskScore: 88,
     mlProbability: 0.93,
-    modelVersion: 'lr-v1',
+    modelVersion: 'ensemble-v2',
     decision: 'DECLINE',
     severity: 'HIGH',
     status: 'OPEN',
@@ -28,6 +28,10 @@ export function anAlert(overrides: Partial<Alert> = {}): Alert {
     ruleHits: [
       { code: 'HIGH_AMOUNT', weight: 30, reason: 'amount 7500.00 USD >= 5000 USD' },
       { code: 'GEO_VELOCITY', weight: 35, reason: 'country changed US -> MT within 12 min' },
+    ],
+    mlFeatureContributions: [
+      { feature: 'log_amount_usd', contribution: 1.72 },
+      { feature: 'country_changed', contribution: 1.15 },
     ],
     ...overrides,
   };

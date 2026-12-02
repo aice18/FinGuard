@@ -23,11 +23,27 @@ public class AlertQueryService {
     }
 
     public OffsetPage page(AlertStatus status, Optional<Severity> severity, int page, int size) {
-        return repository.findPage(new PageQuery(status, severity, Math.max(0, page), clamp(size)));
+        return page(status, severity, Optional.empty(), page, size);
+    }
+
+    public OffsetPage page(
+            AlertStatus status, Optional<Severity> severity, Optional<Integer> minScore, int page, int size) {
+        return repository.findPage(new PageQuery(
+                status, severity, minScore.map(AlertQueryService::clampScore), Math.max(0, page), clamp(size)));
     }
 
     public KeysetPage after(AlertStatus status, Optional<Severity> severity, Optional<Cursor> after, int size) {
-        return repository.findAfter(new KeysetQuery(status, severity, after, clamp(size)));
+        return after(status, severity, Optional.empty(), after, size);
+    }
+
+    public KeysetPage after(
+            AlertStatus status,
+            Optional<Severity> severity,
+            Optional<Integer> minScore,
+            Optional<Cursor> after,
+            int size) {
+        return repository.findAfter(new KeysetQuery(
+                status, severity, minScore.map(AlertQueryService::clampScore), after, clamp(size)));
     }
 
     public AlertStats stats() {
@@ -40,5 +56,9 @@ public class AlertQueryService {
 
     private static int clamp(int size) {
         return Math.clamp(size, 1, MAX_PAGE_SIZE);
+    }
+
+    private static int clampScore(int score) {
+        return Math.clamp(score, 0, 100);
     }
 }

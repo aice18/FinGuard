@@ -47,4 +47,13 @@ describe('App: live updates', () => {
 
     await vi.waitFor(() => expect(feedCalls).toBe(2));
   });
+
+  it('shows the live connection state from the server-sent event stream', async () => {
+    server.use(http.get('*/api/v1/alerts/feed', () => HttpResponse.json({ items: [], nextCursor: null })));
+    renderWithClient(<App />);
+
+    act(() => FakeEventSource.latest().emit('open'));
+
+    expect(await screen.findByRole('status', { name: /live feed connected/i })).toBeInTheDocument();
+  });
 });

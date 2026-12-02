@@ -30,19 +30,34 @@ public class AlertEventEntity {
 
     private String actor;
     private Instant changedAt;
+    private String comment;
 
     protected AlertEventEntity() {} // JPA
 
     AlertEventEntity(UUID alertId, AlertStatus fromStatus, AlertStatus toStatus, String actor, Instant changedAt) {
+        this(alertId, fromStatus, toStatus, actor, changedAt, null);
+    }
+
+    AlertEventEntity(
+            UUID alertId,
+            AlertStatus fromStatus,
+            AlertStatus toStatus,
+            String actor,
+            Instant changedAt,
+            String comment) {
         this.alertId = alertId;
         this.fromStatus = fromStatus;
         this.toStatus = toStatus;
         this.actor = actor;
         this.changedAt = changedAt;
+        this.comment = comment;
     }
 
+    public Long getId() { return id; }
+    public UUID getAlertId() { return alertId; }
     public AlertStatus getFromStatus() { return fromStatus; }
     public AlertStatus getToStatus() { return toStatus; }
     public String getActor() { return actor; }
     public Instant getChangedAt() { return changedAt; }
+    public String getComment() { return comment; }
 }

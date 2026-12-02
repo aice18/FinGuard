@@ -57,7 +57,7 @@ class ScoringPipelineIT {
         assertThat(alert.riskScore()).isGreaterThanOrEqualTo(40); // ML may escalate, never dilute
         assertThat(alert.decision()).isIn("REVIEW", "DECLINE");
         assertThat(alert.mlProbability()).isBetween(0.0, 1.0);
-        assertThat(alert.modelVersion()).isEqualTo("lr-v1");
+        assertThat(alert.modelVersion()).isEqualTo("ensemble-v2");
     }
 
     @Test

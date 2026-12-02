@@ -1,0 +1,114 @@
+# Laptop-friendly Compose override:
+# - 1 replica per Spring service + 512 MB JVM heaps across Kafka, Keycloak & Spring services
+# - Explicit bash for /dev/tcp probes (since /bin/sh in Alpine/Ubuntu is ash/dash, not bash)
+#
+# Usage:
+#   docker compose -f infra/docker-compose.yml -f infra/docker-compose.local.yml --profile app up -d --build
+
+services:
+  kafka:
+    restart: unless-stopped
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "nc -z 127.0.0.1 9092 >/dev/null 2>&1 || /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server 127.0.0.1:9092 >/dev/null 2>&1",
+        ]
+      interval: 15s
+      timeout: 20s
+      retries: 10
+      start_period: 30s
+
+  postgres:
+    restart: unless-stopped
+
+  redis:
+    restart: unless-stopped
+
+  keycloak:
+    restart: unless-stopped
+    environment:
+      JAVA_OPTS_APPEND: "-Xms256m -Xmx512m"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 25s
+
+  explainer-service:
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8084/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  ingestion-service:
+    restart: unless-stopped
+    deploy: { replicas: 1 }
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx512m -XX:+ExitOnOutOfMemoryError"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "exec 3<>/dev/tcp/127.0.0.1/$${SERVER_PORT} && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 45s
+
+  scoring-service:
+    restart: unless-stopped
+    deploy: { replicas: 1 }
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx512m -XX:+ExitOnOutOfMemoryError"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "exec 3<>/dev/tcp/127.0.0.1/$${SERVER_PORT} && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 45s
+
+  alert-service:
+    restart: unless-stopped
+    deploy: { replicas: 1 }
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms256m -Xmx768m -XX:+ExitOnOutOfMemoryError"
+      SPRING_MVC_SERVLET_LOAD_ON_STARTUP: "1"
+      SPRING_KAFKA_ADMIN_PROPERTIES_DEFAULT_API_TIMEOUT_MS: "10000"
+      SPRING_KAFKA_ADMIN_PROPERTIES_REQUEST_TIMEOUT_MS: "5000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "exec 3<>/dev/tcp/127.0.0.1/$${SERVER_PORT} && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3",
+        ]
+      interval: 10s
+      timeout: 15s
+      retries: 30
+      start_period: 90s
+
+  gateway:
+    restart: unless-stopped

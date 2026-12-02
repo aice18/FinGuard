@@ -3,7 +3,6 @@ package com.fraudplatform.ingestion.infrastructure.kafka;
 import static com.fraudplatform.ingestion.domain.TransactionFixtures.aTransaction;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 
@@ -22,6 +21,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -52,7 +52,8 @@ class KafkaTransactionPublisherTest {
     @Test
     @DisplayName("AC-001-02: publishes to the topic keyed by accountId with type + version headers")
     void publishesKeyedRecordWithHeaders() {
-        given(template.send(any(ProducerRecord.class))).willReturn(CompletableFuture.completedFuture(sendResult()));
+        given(template.send(ArgumentMatchers.<ProducerRecord<String, String>>any()))
+                .willReturn(CompletableFuture.completedFuture(sendResult()));
 
         publisher.publish(RECEIVED);
 
@@ -66,7 +67,8 @@ class KafkaTransactionPublisherTest {
     @Test
     @DisplayName("AC-001-02: payload is the v1 TransactionReceivedEvent contract")
     void payloadMatchesContract() {
-        given(template.send(any(ProducerRecord.class))).willReturn(CompletableFuture.completedFuture(sendResult()));
+        given(template.send(ArgumentMatchers.<ProducerRecord<String, String>>any()))
+                .willReturn(CompletableFuture.completedFuture(sendResult()));
 
         publisher.publish(RECEIVED);
 
@@ -89,7 +91,8 @@ class KafkaTransactionPublisherTest {
     @Test
     @DisplayName("AC-001-06: no broker ack within the timeout → EventPublishingException")
     void timesOutWhenBrokerDoesNotAcknowledge() {
-        given(template.send(any(ProducerRecord.class))).willReturn(new CompletableFuture<>());
+        given(template.send(ArgumentMatchers.<ProducerRecord<String, String>>any()))
+                .willReturn(new CompletableFuture<>());
 
         assertThatThrownBy(() -> publisher.publish(RECEIVED))
                 .isInstanceOf(EventPublishingException.class)
@@ -99,7 +102,7 @@ class KafkaTransactionPublisherTest {
     @Test
     @DisplayName("AC-001-06: broker failure → EventPublishingException carrying the cause")
     void wrapsBrokerFailure() {
-        given(template.send(any(ProducerRecord.class)))
+        given(template.send(ArgumentMatchers.<ProducerRecord<String, String>>any()))
                 .willReturn(CompletableFuture.failedFuture(new IllegalStateException("NotEnoughReplicas")));
 
         assertThatThrownBy(() -> publisher.publish(RECEIVED))
@@ -110,7 +113,8 @@ class KafkaTransactionPublisherTest {
     @Test
     @DisplayName("Interrupt while waiting → interrupt flag restored, EventPublishingException thrown")
     void restoresInterruptFlag() {
-        given(template.send(any(ProducerRecord.class))).willReturn(new CompletableFuture<>());
+        given(template.send(ArgumentMatchers.<ProducerRecord<String, String>>any()))
+                .willReturn(new CompletableFuture<>());
         Thread.currentThread().interrupt();
         try {
             assertThatThrownBy(() -> publisher.publish(RECEIVED)).isInstanceOf(EventPublishingException.class);

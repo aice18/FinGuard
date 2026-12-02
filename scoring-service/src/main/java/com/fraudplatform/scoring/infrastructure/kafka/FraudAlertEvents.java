@@ -55,6 +55,11 @@ public class FraudAlertEvents {
                 a.hits().stream().map(h -> new FraudAlertEvent.RuleHit(h.code(), h.weight(), h.reason())).toList(),
                 a.scoredAt(),
                 a.mlPrediction().map(p -> p.probability()).orElse(null),
-                a.mlPrediction().map(p -> p.modelVersion()).orElse(null));
+                a.mlPrediction().map(p -> p.modelVersion()).orElse(null),
+                a.mlPrediction()
+                        .map(p -> p.topContributions().stream()
+                                .map(c -> new FraudAlertEvent.FeatureContribution(c.feature(), c.contribution()))
+                                .toList())
+                        .orElse(java.util.List.of()));
     }
 }

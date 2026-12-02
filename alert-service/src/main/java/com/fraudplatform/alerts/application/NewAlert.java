@@ -25,9 +25,35 @@ public record NewAlert(
         String decision,
         Severity severity,
         Instant createdAt,
-        List<RuleHitView> ruleHits) {
+        List<RuleHitView> ruleHits,
+        List<FeatureContributionView> mlFeatureContributions) {
+
+    public NewAlert(
+            UUID id,
+            String transactionId,
+            String accountId,
+            BigDecimal amount,
+            String currency,
+            String merchantId,
+            String merchantCategoryCode,
+            String country,
+            String channel,
+            Instant occurredAt,
+            int ruleScore,
+            int riskScore,
+            BigDecimal mlProbability,
+            String modelVersion,
+            String decision,
+            Severity severity,
+            Instant createdAt,
+            List<RuleHitView> ruleHits) {
+        this(id, transactionId, accountId, amount, currency, merchantId, merchantCategoryCode, country, channel,
+                occurredAt, ruleScore, riskScore, mlProbability, modelVersion, decision, severity, createdAt,
+                ruleHits, List.of());
+    }
 
     public NewAlert {
         ruleHits = List.copyOf(ruleHits);
+        mlFeatureContributions = mlFeatureContributions == null ? List.of() : List.copyOf(mlFeatureContributions);
     }
 }

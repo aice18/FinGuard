@@ -1,4 +1,4 @@
-# 07 · JDK 21 virtual threads
+# 07 · JDK 25 virtual threads
 
 > **Status:** ✅ Enabled in [Feature 001](../../specs/001-transaction-ingestion/spec.md) (`spring.threads.virtual.enabled=true`) · ✅ measured and used for parallel scoring in [Feature 009](../../specs/009-concurrency-deep-dive/spec.md)
 > **Lab:** [`VirtualVersusPlatformThreadsTest`](../../concurrency-lab/src/test/java/com/fraudplatform/lab/VirtualVersusPlatformThreadsTest.java), [`PinningTest`](../../concurrency-lab/src/test/java/com/fraudplatform/lab/PinningTest.java), [`ParallelScoringTest`](../../scoring-service/src/test/java/com/fraudplatform/scoring/application/ParallelScoringTest.java)
@@ -34,6 +34,8 @@ flowchart TB
 | Pool it? | Yes | **Never.** Create one per task. |
 
 ## Measured in this repo
+
+The pinning measurements below were recorded on JDK 21–23; monitor pinning was fixed in JDK 24 by JEP 491, so that experiment is disabled on this repository's JDK 25 runtime.
 | Experiment | Platform threads | Virtual threads |
 |------------|-----------------:|----------------:|
 | 10,000 tasks × `sleep(100 ms)`, fixed pool of 200 vs thread-per-task | **5,196 ms** (50 waves) | **150 ms** |
@@ -72,7 +74,7 @@ Detect it with `-Djdk.tracePinnedThreads=full` (JDK 21) or the JFR event `jdk.Vi
 | Inheritance by child threads | Copies (`InheritableThreadLocal`), costly with millions of threads | Shared cheaply with `StructuredTaskScope` subtasks |
 | Good for | Legacy frameworks (MDC, transactions) | Request context (user, trace id) on virtual threads |
 
-This repo stays on JDK 21 without preview flags, so request context still flows through Spring's ThreadLocal-based mechanisms. These are safe with virtual threads because each request has its own thread, which is never pooled or reused.
+This repo runs on JDK 25 without preview flags, so request context still flows through Spring's ThreadLocal-based mechanisms. These are safe with virtual threads because each request has its own thread, which is never pooled or reused.
 
 ## Other gotchas
 - **ThreadLocal:** works, but a million threads × a heavy ThreadLocal means a lot of memory. Prefer `ScopedValue` (preview in 21, final in JDK 25) for request context.

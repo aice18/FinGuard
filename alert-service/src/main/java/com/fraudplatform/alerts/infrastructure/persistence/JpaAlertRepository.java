@@ -1,6 +1,7 @@
 package com.fraudplatform.alerts.infrastructure.persistence;
 
 import com.fraudplatform.alerts.application.AlertDetails;
+import com.fraudplatform.alerts.application.AlertExplanationView;
 import com.fraudplatform.alerts.application.AlertNotFoundException;
 import com.fraudplatform.alerts.application.AlertRepository;
 import com.fraudplatform.alerts.application.AlertResolution;
@@ -8,6 +9,7 @@ import com.fraudplatform.alerts.application.AlertStats;
 import com.fraudplatform.alerts.application.AlertView;
 import com.fraudplatform.alerts.application.AuditEntry;
 import com.fraudplatform.alerts.application.Cursor;
+import com.fraudplatform.alerts.application.FeatureContributionView;
 import com.fraudplatform.alerts.application.KeysetPage;
 import com.fraudplatform.alerts.application.KeysetQuery;
 import com.fraudplatform.alerts.application.NewAlert;
@@ -16,9 +18,9 @@ import com.fraudplatform.alerts.application.PageQuery;
 import com.fraudplatform.alerts.application.RuleHitView;
 import com.fraudplatform.alerts.application.StaleAlertException;
 import com.fraudplatform.alerts.domain.AlertStatus;
+import com.fraudplatform.alerts.domain.Severity;
 import com.fraudplatform.alerts.infrastructure.kafka.AlertResolvedEvents;
 import com.fraudplatform.messaging.outbox.OutboxWriter;
-import com.fraudplatform.alerts.domain.Severity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.persistence.Query;
@@ -34,6 +36,8 @@ import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Alert persistence. Writes the ingest path with JDBC ({@code ON CONFLICT DO NOTHING}), and reads
@@ -47,8 +51,8 @@ public class JpaAlertRepository implements AlertRepository {
     static final String INSERT_ALERT = """
             INSERT INTO alert (id, transaction_id, account_id, amount, currency, merchant_id, merchant_category_code,
                                country, channel, occurred_at, rule_score, risk_score, ml_probability, model_version,
-                               decision, severity, status, version, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', 0, ?, ?)
+                               decision, severity, status, version, created_at, updated_at, ml_top_features)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', 0, ?, ?, ?)
             ON CONFLICT DO NOTHING""";
 
     static final String INSERT_HIT = "INSERT INTO alert_rule_hit (alert_id, code, weight, reason) VALUES (?, ?, ?, ?)";
@@ -59,14 +63,27 @@ public class JpaAlertRepository implements AlertRepository {
     private final TransactionTemplate readTx;
     private final OutboxWriter outbox;
     private final AlertResolvedEvents resolutionEvents;
+    private final JsonMapper mapper;
+    private final JpaAuditLogRepository auditLog;
+    private final JpaExplanationRepository explanations;
 
     public JpaAlertRepository(EntityManager em, JdbcTemplate jdbc, TransactionTemplate tx, OutboxWriter outbox,
             AlertResolvedEvents resolutionEvents) {
+        this(em, jdbc, tx, outbox, resolutionEvents, JsonMapper.builder().build(),
+                new JpaAuditLogRepository(jdbc, tx), new JpaExplanationRepository(jdbc, JsonMapper.builder().build()));
+    }
+
+    public JpaAlertRepository(EntityManager em, JdbcTemplate jdbc, TransactionTemplate tx, OutboxWriter outbox,
+            AlertResolvedEvents resolutionEvents, JsonMapper mapper, JpaAuditLogRepository auditLog,
+            JpaExplanationRepository explanations) {
         this.em = em;
         this.jdbc = jdbc;
         this.tx = tx;
         this.outbox = outbox;
         this.resolutionEvents = resolutionEvents;
+        this.mapper = mapper;
+        this.auditLog = auditLog;
+        this.explanations = explanations;
         this.readTx = new TransactionTemplate(tx.getTransactionManager());
         this.readTx.setReadOnly(true);
     }
@@ -77,7 +94,8 @@ public class JpaAlertRepository implements AlertRepository {
             int rows = jdbc.update(INSERT_ALERT, a.id(), a.transactionId(), a.accountId(), a.amount(), a.currency(),
                     a.merchantId(), a.merchantCategoryCode(), a.country(), a.channel(), Timestamp.from(a.occurredAt()),
                     a.ruleScore(), a.riskScore(), a.mlProbability(), a.modelVersion(), a.decision(), a.severity().name(),
-                    Timestamp.from(a.createdAt()), Timestamp.from(a.createdAt()));
+                    Timestamp.from(a.createdAt()), Timestamp.from(a.createdAt()),
+                    writeContributions(a.mlFeatureContributions()));
             if (rows == 0) {
                 return false; // already there: redelivery or replay
             }
@@ -104,22 +122,27 @@ public class JpaAlertRepository implements AlertRepository {
                     select e from AlertEventEntity e where e.alertId = :id order by e.changedAt, e.id""", AlertEventEntity.class)
                     .setParameter("id", id)
                     .getResultStream()
-                    .map(e -> new AuditEntry(e.getFromStatus(), e.getToStatus(), e.getActor(), e.getChangedAt()))
+                    .map(e -> new AuditEntry(e.getFromStatus(), e.getToStatus(), e.getActor(), e.getChangedAt(),
+                            e.getComment()))
                     .toList();
-            return new AlertDetails(toView(a, hitsFor(List.of(id))), history);
+            AlertExplanationView explanation = explanations.findByAlertId(id).orElse(null);
+            return new AlertDetails(toView(a, hitsFor(List.of(id))), history, explanation);
         }));
     }
 
     @Override
     public OffsetPage findPage(PageQuery q) {
         return readTx.execute(s -> {
-            String where = " where a.status = :status" + (q.severity().isPresent() ? " and a.severity = :severity" : "");
+            String where = " where a.status = :status"
+                    + (q.severity().isPresent() ? " and a.severity = :severity" : "")
+                    + (q.minScore().isPresent() ? " and a.riskScore >= :minScore" : "");
             TypedQuery<AlertEntity> page = em.createQuery(
                     "select a from AlertEntity a" + where + " order by a.createdAt desc, a.id desc", AlertEntity.class);
             TypedQuery<Long> count = em.createQuery("select count(a) from AlertEntity a" + where, Long.class);
             for (Query query : List.<Query>of(page, count)) {
                 query.setParameter("status", q.status());
                 q.severity().ifPresent(sev -> query.setParameter("severity", sev));
+                q.minScore().ifPresent(min -> query.setParameter("minScore", min));
             }
             List<AlertEntity> alerts = page.setFirstResult(q.page() * q.size()).setMaxResults(q.size()).getResultList();
             return new OffsetPage(toViews(alerts), q.page(), q.size(), count.getSingleResult());
@@ -136,12 +159,14 @@ public class JpaAlertRepository implements AlertRepository {
         return readTx.execute(s -> {
             String sql = "SELECT * FROM alert WHERE status = :status"
                     + (q.severity().isPresent() ? " AND severity = :severity" : "")
+                    + (q.minScore().isPresent() ? " AND risk_score >= :minScore" : "")
                     + (q.after().isPresent() ? " AND (created_at, id) < (CAST(:createdAt AS timestamptz), CAST(:id AS uuid))" : "")
                     + " ORDER BY created_at DESC, id DESC LIMIT :limit";
             Query query = em.createNativeQuery(sql, AlertEntity.class)
                     .setParameter("status", q.status().name())
                     .setParameter("limit", q.size() + 1); // one extra row tells us whether a next page exists
             q.severity().ifPresent(sev -> query.setParameter("severity", sev.name()));
+            q.minScore().ifPresent(min -> query.setParameter("minScore", min));
             q.after().ifPresent(c -> query.setParameter("createdAt", Timestamp.from(c.createdAt())).setParameter("id", c.id()));
 
             @SuppressWarnings("unchecked")
@@ -155,6 +180,12 @@ public class JpaAlertRepository implements AlertRepository {
     @Override
     public AlertView transition(UUID id, long expectedVersion, AlertStatus to, String actor, Instant at,
             Optional<AlertResolution> resolution) {
+        return transition(id, expectedVersion, to, actor, at, resolution, null);
+    }
+
+    @Override
+    public AlertView transition(UUID id, long expectedVersion, AlertStatus to, String actor, Instant at,
+            Optional<AlertResolution> resolution, String comment) {
         try {
             return tx.execute(s -> {
                 AlertEntity alert = em.find(AlertEntity.class, id);
@@ -167,7 +198,10 @@ public class JpaAlertRepository implements AlertRepository {
                 AlertStatus from = alert.getStatus();
                 from.requireTransitionTo(to);
                 alert.moveTo(to, at);
-                em.persist(new AlertEventEntity(id, from, to, actor, at));
+                em.persist(new AlertEventEntity(id, from, to, actor, at, comment));
+                String details = "transition=%s->%s%s".formatted(from, to,
+                        comment == null || comment.isBlank() ? "" : " comment=" + comment);
+                auditLog.appendInCurrentTx(actor, "ALERT_TRANSITION", "ALERT", id.toString(), details, at);
                 resolution.ifPresent(r -> outbox.append(List.of(resolutionEvents.toOutbox(r)))); // same transaction
                 // UPDATE alert SET …, version = v+1 WHERE id = ? AND version = v. 0 rows → OptimisticLockException
                 em.flush();
@@ -217,11 +251,30 @@ public class JpaAlertRepository implements AlertRepository {
                         Collectors.mapping(h -> new RuleHitView(h.getCode(), h.getWeight(), h.getReason()), Collectors.toList())));
     }
 
-    private static AlertView toView(AlertEntity a, Map<UUID, List<RuleHitView>> hits) {
+    private AlertView toView(AlertEntity a, Map<UUID, List<RuleHitView>> hits) {
         return new AlertView(a.getId(), a.getTransactionId(), a.getAccountId(), a.getAmount(), a.getCurrency(),
                 a.getMerchantId(), a.getMerchantCategoryCode(), a.getCountry(), a.getChannel(), a.getOccurredAt(),
                 a.getRuleScore(), a.getRiskScore(), a.getMlProbability(), a.getModelVersion(), a.getDecision(),
                 a.getSeverity(), a.getStatus(), a.getVersion(), a.getCreatedAt(), a.getUpdatedAt(),
-                hits.getOrDefault(a.getId(), List.of()));
+                hits.getOrDefault(a.getId(), List.of()), readContributions(a.getMlTopFeatures()));
+    }
+
+    private String writeContributions(List<FeatureContributionView> contributions) {
+        if (contributions == null || contributions.isEmpty()) {
+            return null;
+        }
+        return mapper.writeValueAsString(contributions);
+    }
+
+    private List<FeatureContributionView> readContributions(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            return mapper.readValue(json,
+                    mapper.getTypeFactory().constructCollectionType(List.class, FeatureContributionView.class));
+        } catch (JacksonException e) {
+            return List.of();
+        }
     }
 }

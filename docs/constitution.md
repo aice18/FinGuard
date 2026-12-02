@@ -57,7 +57,7 @@ infrastructure/  ← outbound adapters (Kafka, Redis, JDBC), config
 
 ## 4. Code standards
 
-- Java 21: records for DTOs and events, sealed types for closed hierarchies, pattern matching, virtual threads.
+- Java 25 LTS: records for DTOs and events, sealed types for closed hierarchies, pattern matching, virtual threads.
 - Immutability by default. Constructor injection only (no field `@Autowired`).
 - Money is `BigDecimal` plus an ISO-4217 currency, never `double`.
 - Time is `Instant` (UTC) on the wire and in the DB. `Clock` is injected so tests are deterministic.

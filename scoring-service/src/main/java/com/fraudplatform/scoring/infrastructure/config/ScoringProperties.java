@@ -58,7 +58,10 @@ public record ScoringProperties(
             @DefaultValue("1h") Duration geoVelocityWindow,
             @DefaultValue({"7995", "6051", "4829", "6211"}) Set<String> highRiskMccs,
             @DefaultValue("2.00") BigDecimal cardTestingAmount,
-            @DefaultValue("3") int cardTestingMinCount) {
+            @DefaultValue("3") int cardTestingMinCount,
+            @DefaultValue("10000") BigDecimal structuringThresholdUsd,
+            @DefaultValue("0.80") BigDecimal structuringLowerRatio,
+            @DefaultValue("3") int structuringMinCount) {
 
         public Rules {
             usdRates = usdRates == null ? Map.of() : Map.copyOf(usdRates);

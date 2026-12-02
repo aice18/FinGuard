@@ -20,6 +20,9 @@ public class MicrometerAlertMetrics implements AlertMetrics {
 
     public MicrometerAlertMetrics(MeterRegistry meters) {
         this.meters = meters;
+        for (Severity severity : Severity.values()) {
+            Counter.builder("alerts_raised_total").tag("severity", severity.name()).register(meters);
+        }
         this.timeToResolution = Timer.builder("alert_time_to_resolution")
                 .serviceLevelObjectives(Duration.ofMinutes(5), Duration.ofMinutes(15), Duration.ofHours(1), Duration.ofHours(4))
                 .register(meters);

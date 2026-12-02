@@ -12,6 +12,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api/v1/alerts': 'http://localhost:8083',
+      '/api/v1/audit': 'http://localhost:8083',
       '/api/v1/accounts': 'http://localhost:8082',
       '/api/v1/transactions': 'http://localhost:8081',
       // Keycloak under the same origin, as behind the gateway (login pages, tokens, JWKS)

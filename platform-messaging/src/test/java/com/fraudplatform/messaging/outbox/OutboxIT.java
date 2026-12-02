@@ -2,7 +2,6 @@ package com.fraudplatform.messaging.outbox;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -20,11 +19,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -123,7 +124,7 @@ class OutboxIT {
 
         @SuppressWarnings("unchecked")
         KafkaOperations<String, String> brokerDown = mock(KafkaOperations.class);
-        when(brokerDown.send(any(org.apache.kafka.clients.producer.ProducerRecord.class)))
+        when(brokerDown.send(ArgumentMatchers.<ProducerRecord<String, String>>any()))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker unavailable")));
 
         assertThatThrownBy(() -> relay(brokerDown).relayOnce()).isInstanceOf(IllegalStateException.class);

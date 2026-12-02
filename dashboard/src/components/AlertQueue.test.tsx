@@ -36,6 +36,41 @@ describe('AlertQueue', () => {
     await waitFor(() => expect(seen).toContain('MEDIUM'));
   });
 
+  it('searches loaded alerts by account, merchant, and matched rule', async () => {
+    const casino = anAlert({ merchantId: 'merchant-casino', accountId: 'acc-9300' });
+    const wire = anAlert({
+      merchantId: 'merchant-wire',
+      accountId: 'acc-9400',
+      ruleHits: [{ code: 'STRUCTURING', weight: 35, reason: 'near-threshold transfers' }],
+    });
+    server.use(
+      http.get('*/api/v1/alerts/feed', () => HttpResponse.json({ items: [casino, wire], nextCursor: null })),
+    );
+    renderWithClient(<AlertQueue selectedId={null} onSelect={() => {}} />);
+
+    await screen.findByRole('option', { name: /merchant-casino/i });
+    await userEvent.type(screen.getByRole('searchbox', { name: /search alerts/i }), 'structuring');
+
+    const queue = screen.getByRole('listbox', { name: 'Alerts' });
+    expect(within(queue).getAllByRole('option')).toHaveLength(1);
+    expect(within(queue).getByRole('option', { name: /acc-9400/i })).toBeInTheDocument();
+  });
+
+  it('changing the min score filter sends minScore query param', async () => {
+    const seen: string[] = [];
+    server.use(
+      http.get('*/api/v1/alerts/feed', ({ request }) => {
+        seen.push(new URL(request.url).searchParams.get('minScore') ?? '0');
+        return HttpResponse.json({ items: [], nextCursor: null });
+      }),
+    );
+    renderWithClient(<AlertQueue selectedId={null} onSelect={() => {}} />);
+
+    await userEvent.selectOptions(await screen.findByLabelText('Min score'), '75');
+
+    await waitFor(() => expect(seen).toContain('75'));
+  });
+
   it('AC-008-03: "Load more" follows the keyset cursor and appends', async () => {
     const first = anAlert({ transactionId: 'txn-first' });
     const second = anAlert({ transactionId: 'txn-second' });

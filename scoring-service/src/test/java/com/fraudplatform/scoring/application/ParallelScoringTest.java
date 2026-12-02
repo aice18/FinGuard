@@ -21,6 +21,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -65,8 +66,8 @@ class ParallelScoringTest {
         long sequentialMs = timed(() -> service(sequentialStore, 1).scoreBatch(batch));
 
         SlowActivityStore parallelStore = new SlowActivityStore();
-        List<RiskAssessment>[] result = new List[1];
-        long parallelMs = timed(() -> result[0] = service(parallelStore, 64).scoreBatch(batch));
+        AtomicReference<List<RiskAssessment>> result = new AtomicReference<>();
+        long parallelMs = timed(() -> result.set(service(parallelStore, 64).scoreBatch(batch)));
 
         System.out.printf("%n%d txns over %d accounts, %d ms per activity call: sequential %d ms, parallel %d ms (peak concurrency %d)%n",
                 batch.size(), ACCOUNTS, REDIS_LATENCY_MS, sequentialMs, parallelMs, parallelStore.peak.get());
@@ -75,7 +76,7 @@ class ParallelScoringTest {
         assertThat(parallelStore.peak.get()).isGreaterThan(1).isLessThanOrEqualTo(ACCOUNTS); // never 2 calls for one account
         parallelStore.callOrder.forEach((account, order) ->
                 assertThat(order).as(account).containsExactly(account + "-0", account + "-1", account + "-2"));
-        assertThat(result[0]).extracting(a -> a.transaction().transactionId())
+        assertThat(result.get()).extracting(a -> a.transaction().transactionId())
                 .containsExactlyElementsOf(batch.stream().map(Transaction::transactionId).toList());
     }
 

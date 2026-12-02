@@ -89,3 +89,6 @@ fraud:
   alerts:
     lock-ttl: 5s
     publish-timeout: 5s
+    explainer:
+      base-url: ${EXPLAINER_BASE_URL:http://localhost:8084}
+      timeout: ${EXPLAINER_TIMEOUT:3s}

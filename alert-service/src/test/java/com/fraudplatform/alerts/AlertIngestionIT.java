@@ -64,8 +64,8 @@ class AlertIngestionIT {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM alert WHERE transaction_id = ?", Integer.class,
                 event.transactionId())).isEqualTo(1);
 
-        patch(url, "UNDER_REVIEW", 0);
-        patch(url, "FALSE_POSITIVE", 1);
+        patch(url, "UNDER_REVIEW", 0, "Beginning analyst review");
+        patch(url, "FALSE_POSITIVE", 1, "Confirmed as a false positive");
 
         AlertResolvedEvent resolved = mapper.readValue(KafkaTestConsumer
                 .awaitRecords(kafka.getBootstrapServers(), Topics.ALERT_RESOLUTIONS, account, 1).getFirst().value(),
@@ -75,9 +75,10 @@ class AlertIngestionIT {
         assertThat(resolved.resolvedBy()).isEqualTo("supervisor-7"); // the actor comes from the token (AC-015-03)
     }
 
-    private void patch(String url, String status, long version) {
+    private void patch(String url, String status, long version, String comment) {
         assertThat(mvc.patch().uri(url).header("Authorization", SUPERVISOR).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"status\":\"%s\",\"version\":%d}".formatted(status, version)).exchange())
+                .content("{\"status\":\"%s\",\"version\":%d,\"comment\":\"%s\"}".formatted(status, version, comment))
+                .exchange())
                 .hasStatus(HttpStatus.OK);
     }
 

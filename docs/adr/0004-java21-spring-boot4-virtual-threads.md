@@ -1,6 +1,6 @@
 # ADR-0004: Java 21 + Spring Boot 4 with virtual threads
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0009](0009-java25-lts.md)
 - **Date:** 2026-10-09
 
 ## Context

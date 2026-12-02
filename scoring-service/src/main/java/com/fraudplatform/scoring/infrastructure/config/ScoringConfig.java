@@ -12,12 +12,14 @@ import com.fraudplatform.scoring.application.ScoreTransactionService;
 import com.fraudplatform.scoring.domain.FraudRule;
 import com.fraudplatform.scoring.domain.RuleEngine;
 import com.fraudplatform.scoring.domain.ml.FeatureExtractor;
+import com.fraudplatform.scoring.domain.ml.FeatureExtractorV2;
 import com.fraudplatform.scoring.domain.ml.ScoreBlender;
 import com.fraudplatform.scoring.domain.rules.CardTestingRule;
 import com.fraudplatform.scoring.domain.rules.GeoVelocityRule;
 import com.fraudplatform.scoring.domain.rules.HighAmountRule;
 import com.fraudplatform.scoring.domain.rules.HighRiskMccRule;
 import com.fraudplatform.scoring.domain.rules.KnownHighRiskAccountRule;
+import com.fraudplatform.scoring.domain.rules.StructuringRule;
 import com.fraudplatform.scoring.domain.rules.VelocityRule;
 import com.fraudplatform.messaging.dlt.DltReplayer;
 import com.fraudplatform.messaging.outbox.OutboxRelay;
@@ -27,6 +29,7 @@ import com.fraudplatform.scoring.application.DeadLetterReplay;
 import com.fraudplatform.scoring.infrastructure.kafka.FraudAlertEvents;
 import com.fraudplatform.scoring.infrastructure.kafka.KafkaDeadLetterReplay;
 import com.fraudplatform.scoring.infrastructure.ml.CircuitBreakerMlScorer;
+import com.fraudplatform.scoring.infrastructure.ml.EnsembleMlScorer;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import com.fraudplatform.scoring.application.ScoringMetrics;
@@ -35,6 +38,7 @@ import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.ProducerFactory;
 import com.fraudplatform.scoring.infrastructure.ml.LogisticRegressionMlScorer;
 import com.fraudplatform.scoring.infrastructure.ml.ModelLoader;
+import com.fraudplatform.scoring.infrastructure.ml.ModelV2Loader;
 import com.fraudplatform.scoring.infrastructure.ml.SemaphoreBulkheadMlScorer;
 import com.fraudplatform.scoring.infrastructure.persistence.JdbcAssessmentRepository;
 import com.fraudplatform.scoring.infrastructure.persistence.JdbcHighRiskAccountSource;
@@ -109,6 +113,15 @@ class ScoringConfig {
         return new KnownHighRiskAccountRule();
     }
 
+    @Bean
+    StructuringRule structuringRule(ScoringProperties props) {
+        return new StructuringRule(
+                props.rules().structuringThresholdUsd(),
+                props.rules().structuringLowerRatio(),
+                props.rules().structuringMinCount(),
+                props.rules().usdRates());
+    }
+
     /** Spring injects every {@link FraudRule} bean: a new rule is one new class + one @Bean. */
     @Bean
     RuleEngine ruleEngine(List<FraudRule> rules) {
@@ -117,7 +130,13 @@ class ScoringConfig {
 
     @Bean
     AccountActivityStore accountActivityStore(StringRedisTemplate redis, ScoringProperties props) {
-        return new RedisAccountActivityStore(redis, props.rules().cardTestingAmount(), props.activityRetention());
+        return new RedisAccountActivityStore(
+                redis,
+                props.rules().cardTestingAmount(),
+                props.activityRetention(),
+                props.rules().usdRates(),
+                props.rules().structuringThresholdUsd(),
+                props.rules().structuringLowerRatio());
     }
 
     @Bean
@@ -182,8 +201,18 @@ class ScoringConfig {
         if (!ml.enabled()) {
             return (tx, activity) -> Optional.empty();
         }
-        var loaded = new ModelLoader(mapper).load(resources.getResource(ml.model()));
-        var extractor = new FeatureExtractor(props.rules().usdRates(), props.rules().highRiskMccs());
+        var resource = resources.getResource(ml.model());
+        MlScorer model;
+        if (ml.model().contains("v2")) {
+            var loaded = new ModelV2Loader(mapper).load(resource);
+            var extractor = new FeatureExtractorV2(
+                    props.rules().usdRates(), props.rules().highRiskMccs(), loaded.reportingThresholdUsd());
+            model = new EnsembleMlScorer(extractor, loaded.model());
+        } else {
+            var loaded = new ModelLoader(mapper).load(resource);
+            var extractor = new FeatureExtractor(props.rules().usdRates(), props.rules().highRiskMccs());
+            model = new LogisticRegressionMlScorer(extractor, loaded.model());
+        }
         // bulkhead( circuitBreaker( model ) ): cap concurrency, and stop calling a failing/slow model
         CircuitBreaker breaker = CircuitBreaker.of("ml-model", CircuitBreakerConfig.custom()
                 .slidingWindowSize(20)
@@ -194,7 +223,6 @@ class ScoringConfig {
                 .waitDurationInOpenState(Duration.ofSeconds(10))
                 .permittedNumberOfCallsInHalfOpenState(5)
                 .build());
-        MlScorer model = new LogisticRegressionMlScorer(extractor, loaded.model());
         return new SemaphoreBulkheadMlScorer(new CircuitBreakerMlScorer(model, breaker, meters),
                 ml.maxConcurrent(), ml.acquireTimeout(), meters);
     }

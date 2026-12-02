@@ -1,4 +1,4 @@
-# Fraud Alert Console (dashboard)
+# FinGuard Risk Operations (dashboard)
 
 React 19 + TypeScript (strict) + Vite + TanStack Query. It shows the live analyst queue, alert details with the score breakdown, and review actions with optimistic concurrency.
 
@@ -12,7 +12,9 @@ npm run lint && npm run typecheck && npm run build
 | Feature        | How                                                                                                                                                                                                                                        |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Live queue     | `EventSource('/api/v1/alerts/stream')`. Each change is merged into the TanStack Query cache (`mergeChange`), with no refetch. The queue refetches after a reconnect.                                                                       |
+| Live status    | The workspace reflects the actual SSE connection state (connecting, live, reconnecting) rather than displaying a hard-coded "live" badge.                                                                                                  |
 | Pagination     | `useInfiniteQuery` follows the server's opaque keyset cursor ("Load more")                                                                                                                                                                 |
+| Search         | Searches loaded queue pages by account, merchant, transaction ID, country, MCC, and rule text; server-side filters and keyset pagination remain available.                                                                                 |
 | Review actions | PATCH carries the `version` on screen. The three different 409s get three different messages, and a stale version immediately shows the server's current state.                                                                            |
 | Accessibility  | Severity is shown as text + shape (never colour alone), the queue is a keyboard-navigable listbox (↑/↓), and controls are labelled                                                                                                         |
 | Sign-in        | OIDC authorization code + PKCE with Keycloak (`oidc-client-ts`). Tokens in `sessionStorage`, renewed silently; nothing renders before sign-in.                                                                                             |

@@ -13,6 +13,17 @@ import org.junit.jupiter.api.Test;
 class MicrometerAlertMetricsTest {
 
     @Test
+    @DisplayName("AC-012-02: raised-alert counters are exposed before the first alert")
+    void registersZeroCountersForEverySeverity() {
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        new MicrometerAlertMetrics(meters);
+
+        for (Severity severity : Severity.values()) {
+            assertThat(meters.get("alerts_raised_total").tag("severity", severity.name()).counter().count()).isZero();
+        }
+    }
+
+    @Test
     @DisplayName("AC-012-02: alerts raised by severity, resolutions by outcome, time-to-resolution")
     void records() {
         SimpleMeterRegistry meters = new SimpleMeterRegistry();

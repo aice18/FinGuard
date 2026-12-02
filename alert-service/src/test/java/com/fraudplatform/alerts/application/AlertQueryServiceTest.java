@@ -35,6 +35,17 @@ class AlertQueryServiceTest {
     }
 
     @Test
+    @DisplayName("minScore filter is clamped to 0..100")
+    void clampsMinScore() {
+        given(repository.findPage(any())).willReturn(new OffsetPage(List.of(), 0, 25, 0));
+
+        new AlertQueryService(repository, java.time.Clock.systemUTC())
+                .page(AlertStatus.OPEN, Optional.empty(), Optional.of(150), 0, 25);
+
+        verify(repository).findPage(new PageQuery(AlertStatus.OPEN, Optional.empty(), Optional.of(100), 0, 25));
+    }
+
+    @Test
     @DisplayName("Cursor round-trips through its opaque string form")
     void cursorRoundTrip() {
         Cursor cursor = new Cursor(Instant.parse("2026-10-09T19:00:00.123456Z"), UUID.randomUUID());

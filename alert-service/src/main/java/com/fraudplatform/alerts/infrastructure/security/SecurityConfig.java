@@ -31,10 +31,13 @@ public class SecurityConfig {
     SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
         http.authorizeHttpRequests(auth -> auth
                         .requestMatchers("/error").permitAll()
+                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                         .requestMatchers("/actuator/**").hasRole("OPS")
                         .requestMatchers(HttpMethod.GET, "/api/v1/alerts", "/api/v1/alerts/**").hasAnyRole("ANALYST", "SUPERVISOR")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/alerts/*/explain").hasAnyRole("ANALYST", "SUPERVISOR")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/alerts/*").hasAnyRole("ANALYST", "SUPERVISOR")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/audit").hasAnyRole("ADMIN", "SUPERVISOR")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth
                         .bearerTokenResolver(new StreamTokenResolver(Set.of(STREAM_PATH)))
@@ -51,7 +54,7 @@ public class SecurityConfig {
             @Value("${fraud.security.cors.allowed-origins:http://localhost:8080}") List<String> allowedOrigins) {
         CorsConfiguration cors = new CorsConfiguration();
         cors.setAllowedOrigins(allowedOrigins);
-        cors.setAllowedMethods(List.of("GET", "PATCH"));
+        cors.setAllowedMethods(List.of("GET", "POST", "PATCH"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Request-Id"));
         cors.setExposedHeaders(List.of("X-Request-Id"));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

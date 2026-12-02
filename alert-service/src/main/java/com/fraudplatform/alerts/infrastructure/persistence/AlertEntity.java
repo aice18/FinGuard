@@ -60,6 +60,7 @@ public class AlertEntity {
 
     private Instant createdAt;
     private Instant updatedAt;
+    private String mlTopFeatures;
 
     @OneToMany(mappedBy = "alert", fetch = FetchType.LAZY)
     @OrderBy("weight DESC, code ASC")
@@ -92,5 +93,6 @@ public class AlertEntity {
     public long getVersion() { return version; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+    public String getMlTopFeatures() { return mlTopFeatures; }
     public List<AlertRuleHitEntity> getRuleHits() { return ruleHits; }
 }

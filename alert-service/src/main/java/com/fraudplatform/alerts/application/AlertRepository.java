@@ -27,6 +27,11 @@ public interface AlertRepository {
     AlertView transition(UUID id, long expectedVersion, AlertStatus to, String actor, Instant at,
             Optional<AlertResolution> resolution);
 
+    default AlertView transition(UUID id, long expectedVersion, AlertStatus to, String actor, Instant at,
+            Optional<AlertResolution> resolution, String comment) {
+        return transition(id, expectedVersion, to, actor, at, resolution);
+    }
+
     /** Queue KPIs; "raised"/"resolved" counted since {@code since}. */
     AlertStats stats(Instant since);
 }

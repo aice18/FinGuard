@@ -4,6 +4,8 @@ import type { Alert, AlertChange } from './types';
 export const STREAM_URL = '/api/v1/alerts/stream';
 const RETRY_AFTER_CLOSE_MS = 3_000;
 
+export type StreamConnectionStatus = 'connecting' | 'live' | 'reconnecting';
+
 /**
  * EventSource can't send an Authorization header, so the token goes in the query string; the API
  * accepts that on this path only and the gateway doesn't log it.
@@ -22,6 +24,7 @@ const streamUrl = () => {
 export function subscribeToAlerts(
   onChange: (change: AlertChange) => void,
   onReconnect: () => void,
+  onConnectionChange?: (status: StreamConnectionStatus) => void,
 ): () => void {
   let source: EventSource;
   let hadError = false;
@@ -32,16 +35,19 @@ export function subscribeToAlerts(
     onChange({ type, alert: JSON.parse(event.data) as Alert });
 
   const connect = () => {
+    onConnectionChange?.('connecting');
     source = new EventSource(streamUrl());
     source.addEventListener('alert.created', handle('created'));
     source.addEventListener('alert.updated', handle('updated'));
     source.addEventListener('error', () => {
       hadError = true;
+      onConnectionChange?.('reconnecting');
       if (source.readyState === EventSource.CLOSED && !stopped) {
         retry = setTimeout(connect, RETRY_AFTER_CLOSE_MS);
       }
     });
     source.addEventListener('open', () => {
+      onConnectionChange?.('live');
       if (hadError) {
         hadError = false;
         onReconnect();

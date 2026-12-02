@@ -45,7 +45,7 @@ flowchart TB
         lb[NGINX<br/>load balancer<br/>round-robin / least_conn]
     end
 
-    subgraph services [Spring Boot 4 · Java 21 · virtual threads]
+    subgraph services [Spring Boot 4 · Java 25 LTS · virtual threads]
         ing1[ingestion-service #1]
         ing2[ingestion-service #2]
         sc[scoring-service<br/>consumer group: scoring]

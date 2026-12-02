@@ -1,7 +1,8 @@
-# Keycloak realm `fraud` (local / CI only)
+# Keycloak realm `fraud` / FinGuard (local / CI only)
 
 Imported on start by `docker-compose.yml` and the Kubernetes manifests (`k8s/base/keycloak/` holds an
 identical copy; CI fails if they drift). **Every secret and password here is a throw-away dev value.**
+The internal realm ID stays `fraud` for issuer compatibility; the user-facing sign-in label is FinGuard.
 
 | Client | Grant | Roles | Used by |
 |---|---|---|---|

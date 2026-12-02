@@ -38,6 +38,10 @@ public class ReviewAlertService {
     }
 
     public AlertView review(UUID id, AlertStatus to, long expectedVersion, String actor) {
+        return review(id, to, expectedVersion, actor, null);
+    }
+
+    public AlertView review(UUID id, AlertStatus to, long expectedVersion, String actor, String comment) {
         AlertView updated;
         try (AlertLock.Handle ignored = lock.tryLock(id).orElseThrow(() -> new AlertLockedException(id))) {
             AlertView current = repository.findById(id).orElseThrow(() -> new AlertNotFoundException(id));
@@ -50,7 +54,9 @@ public class ReviewAlertService {
                     ? Optional.of(new AlertResolution(id, current.transactionId(), current.accountId(), to, actor, now))
                     : Optional.empty();
             // Status change + audit row + resolution event: one transaction (outbox, Feature 010)
-            updated = repository.transition(id, expectedVersion, to, actor, now, resolution);
+            updated = (comment == null || comment.isBlank())
+                    ? repository.transition(id, expectedVersion, to, actor, now, resolution)
+                    : repository.transition(id, expectedVersion, to, actor, now, resolution, comment.trim());
         }
         // Committed: refresh live dashboards (best effort; the resolution event is already in the outbox).
         changes.publish(new AlertChange(AlertChange.Type.UPDATED, updated));

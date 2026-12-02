@@ -14,7 +14,7 @@
     <name>concurrency-lab — Java concurrency, demonstrated and measured</name>
     <description>
         Executable notes for docs/concepts/07 and 08: every primitive has a small example and a test
-        that proves (or measures) its behaviour. Plain Java 21, no Spring.
+        that proves (or measures) its behaviour. Plain Java 25, no Spring.
     </description>
 
     <dependencies>

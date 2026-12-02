@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { subscribeToAlerts } from '../api/stream';
+import { subscribeToAlerts, type StreamConnectionStatus } from '../api/stream';
 import { applyAlertChange } from './mergeChange';
 
 const MINUTE = 60_000;
@@ -11,6 +11,7 @@ export function useAlertStream() {
   const [newIds, setNewIds] = useState<ReadonlySet<string>>(new Set());
   const [createdAt, setCreatedAt] = useState<number[]>([]);
   const [now, setNow] = useState(() => Date.now());
+  const [connectionStatus, setConnectionStatus] = useState<StreamConnectionStatus>('connecting');
 
   useEffect(() => {
     return subscribeToAlerts(
@@ -22,6 +23,7 @@ export function useAlertStream() {
         }
       },
       () => void client.invalidateQueries(), // reconnected: we may have missed events
+      setConnectionStatus,
     );
   }, [client]);
 
@@ -30,5 +32,9 @@ export function useAlertStream() {
     return () => clearInterval(timer);
   }, []);
 
-  return { newIds, alertsPerMinute: createdAt.filter((t) => t > now - MINUTE).length };
+  return {
+    newIds,
+    alertsPerMinute: createdAt.filter((t) => t > now - MINUTE).length,
+    connectionStatus,
+  };
 }

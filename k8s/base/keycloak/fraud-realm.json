@@ -1,5 +1,6 @@
 {
   "realm": "fraud",
+  "displayName": "FinGuard",
   "enabled": true,
   "accessTokenLifespan": 300,
   "sslRequired": "external",
